@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aspect Ratio Master</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; overflow: hidden; }
+        .mono { font-family: 'JetBrains+Mono', monospace; }
+        
+        /* Custom Scrollbar for Sidebar */
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 10px; }
+        
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: #3b82f6; cursor: pointer; box-shadow: 0 0 10px rgba(59, 130, 246, 0.4); margin-top: -6px;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; cursor: pointer; background: #27272a; border-radius: 2px;
+        }
+        
+        /* Transition for layout adjustments */
+        .ratio-layer {
+            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
+                        height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+                        border-color 0.3s ease;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .canvas-bg {
+            background-image: radial-gradient(circle at 2px 2px, #333 1px, transparent 0);
+            background-size: 32px 32px;
+        }
+        
+        .cursor-crosshair { cursor: crosshair !important; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="h-16 flex-shrink-0 px-6 flex items-center justify-between border-b border-zinc-800/50 backdrop-blur-md z-50">
+        <div class="flex items-center gap-2">
+            <div class="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center shadow-lg shadow-blue-900/20">
+                <i data-lucide="maximize" class="text-white w-5 h-5"></i>
+            </div>
+            <h1 class="text-xl font-bold tracking-tight">Aspect<span class="text-blue-500">Master</span></h1>
+        </div>
+        
+        <div class="flex items-center gap-4">
+            <div class="flex items-center bg-zinc-900/50 rounded-full border border-zinc-800 p-0.5">
+                <button id="draw-mode-btn" onclick="toggleDrawMode()" class="flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition-all text-zinc-400 hover:text-zinc-200">
+                    <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5"></i>
+                    <span id="draw-text">Free Draw</span>
+                </button>
+                <button id="snap-toggle-btn" onclick="toggleSnapping()" class="hidden p-1.5 rounded-full mx-1 transition-all text-blue-400 bg-blue-400/10" title="Snapping Toggle">
+                    <i data-lucide="magnet" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="flex bg-zinc-900/50 p-1 rounded-full border border-zinc-800">
+                <button onclick="setViewMode('canvas')" id="btn-canvas" class="px-4 py-1.5 rounded-full text-xs font-medium transition-all bg-zinc-100 text-zinc-900 shadow-sm">Canvas</button>
+                <button onclick="setViewMode('web')" id="btn-web" class="px-4 py-1.5 rounded-full text-xs font-medium transition-all text-zinc-400 hover:text-zinc-200">Web Layout</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden">
+        <!-- Sidebar -->
+        <aside class="w-80 flex-shrink-0 border-r border-zinc-800/50 bg-zinc-950/50 custom-scrollbar overflow-y-auto z-40 relative">
+            <div class="p-6 space-y-8">
+                <section id="draw-guide" style="display: none;">
+                    <h2 class="text-xs font-semibold text-blue-500 uppercase tracking-widest mb-4 flex items-center gap-2">
+                        <i data-lucide="info" class="w-3.5 h-3.5"></i> Drawing Guide
+                    </h2>
+                    <div class="bg-blue-500/5 border border-blue-500/20 rounded-2xl p-4 space-y-2 text-[11px] text-zinc-400">
+                        <p><span class="px-1 rounded bg-zinc-800 mono text-[9px]">Shift</span> Bypass/Force snapping.</p>
+                        <p><span class="px-1 rounded bg-zinc-800 mono text-[9px]">Esc</span> Cancel drawing.</p>
+                    </div>
+                </section>
+
+                <section>
+                    <h2 class="text-xs font-semibold text-zinc-500 uppercase tracking-widest mb-4">Manual Entry</h2>
+                    <div class="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-4">
+                        <div class="grid grid-cols-2 gap-3 mb-3">
+                            <input id="custom-w" type="number" placeholder="W" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                            <input id="custom-h" type="number" placeholder="H" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+                        <button onclick="addCustomFromInput()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add to View
+                        </button>
+                    </div>
+                </section>
+
+                <section>
+                    <h2 class="text-xs font-semibold text-zinc-500 uppercase tracking-widest mb-4">Standards</h2>
+                    <div id="standards-list" class="grid gap-2"></div>
+                </section>
+
+                <section>
+                    <h2 class="text-xs font-semibold text-zinc-500 uppercase tracking-widest mb-4">Analyze Image</h2>
+                    <button onclick="document.getElementById('file-input').click()" class="w-full flex flex-col items-center justify-center p-8 border-2 border-dashed border-zinc-800 rounded-2xl hover:border-blue-500/50 hover:bg-blue-500/5 transition-all group">
+                        <i data-lucide="upload" class="w-8 h-8 text-zinc-600 group-hover:text-blue-500 mb-2 transition-colors"></i>
+                        <span class="text-sm font-medium text-zinc-400 group-hover:text-zinc-200">Upload Image</span>
+                        <input type="file" id="file-input" class="hidden" accept="image/*" onchange="handleFileUpload(event)">
+                    </button>
+                    <div id="upload-info" class="mt-4"></div>
+                </section>
+
+                <section class="pb-6">
+                    <h2 class="text-xs font-semibold text-zinc-500 uppercase tracking-widest mb-4">View Scale</h2>
+                    <input type="range" min="0.2" max="1.5" step="0.05" value="0.85" id="scale-slider" oninput="updateScale(this.value)" class="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                </section>
+            </div>
+        </aside>
+
+        <!-- Main Visualizer Area -->
+        <section id="visualizer-container" class="flex-1 relative flex flex-col items-center justify-center bg-zinc-950 canvas-bg transition-colors duration-500 z-10">
+            
+            <!-- Comparison UI (Fixed position inside section) -->
+            <div id="active-layers-bubble" class="absolute top-8 left-8 z-30 pointer-events-none">
+                <div class="p-3 rounded-lg backdrop-blur-xl border bg-zinc-900/80 border-zinc-800 pointer-events-auto shadow-2xl">
+                    <div class="flex items-center gap-2 mb-2">
+                        <i data-lucide="layers" class="w-4 h-4 text-blue-500"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider opacity-60">Active Layers</span>
+                    </div>
+                    <div id="active-layers-list" class="flex gap-2 flex-wrap max-w-xs"></div>
+                </div>
+            </div>
+
+            <!-- The Centered Content Wrapper -->
+            <div id="drawing-surface" class="relative w-full h-full flex items-center justify-center pointer-events-auto">
+                <!-- Ratio Layers injected here -->
+                <div id="ratio-layers-wrapper" class="relative w-full h-full pointer-events-none transition-transform duration-700 ease-out" style="transform: scale(0.85);"></div>
+                
+                <!-- Drawing Overlay -->
+                <div id="draw-rect" class="absolute border-2 border-blue-500 bg-blue-500/10 hidden z-[1000] pointer-events-none">
+                    <div id="draw-label" class="absolute -top-10 left-0 bg-blue-600 text-white text-[10px] font-bold px-2 py-1 rounded shadow-xl flex items-center gap-2 whitespace-nowrap"></div>
+                </div>
+            </div>
+
+            <!-- Browser Mockup (Web Mode) -->
+            <div id="browser-container" class="absolute inset-0 flex items-center justify-center bg-zinc-200 hidden opacity-0 transition-opacity duration-500 pointer-events-none z-20">
+                <div class="w-[1000px] h-[700px] bg-white rounded-2xl shadow-2xl border border-zinc-300 overflow-hidden flex flex-col scale-[0.6] origin-center">
+                    <div class="h-10 bg-zinc-100 border-b border-zinc-200 flex items-center px-4 gap-4">
+                        <div class="flex gap-1.5"><div class="w-2.5 h-2.5 rounded-full bg-red-400"></div><div class="w-2.5 h-2.5 rounded-full bg-amber-400"></div><div class="w-2.5 h-2.5 rounded-full bg-emerald-400"></div></div>
+                        <div class="flex-1 max-w-sm h-6 bg-white rounded border border-zinc-200"></div>
+                    </div>
+                    <div class="flex-1 bg-white p-8 relative flex flex-col">
+                        <div class="h-6 w-32 bg-zinc-900 rounded mb-4"></div>
+                        <div id="web-ratio-target" class="flex-1 w-full bg-zinc-50 border-2 border-dashed border-zinc-200 rounded-xl relative overflow-visible"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const POPULAR_RATIOS = [
+            { id: '1:1', label: 'Square', w: 1, h: 1, category: 'Social', icon: 'smartphone' },
+            { id: '4:5', label: 'Instagram Portrait', w: 4, h: 5, category: 'Social', icon: 'smartphone' },
+            { id: '9:16', label: 'Reels / TikTok', w: 9, h: 16, category: 'Social', icon: 'smartphone' },
+            { id: '16:9', label: 'Widescreen', w: 16, h: 9, category: 'Digital', icon: 'monitor' },
+            { id: '21:9', label: 'Ultrawide', w: 21, h: 9, category: 'Digital', icon: 'monitor' },
+            { id: '4:3', label: 'Standard / Retro', w: 4, h: 3, category: 'Photography', icon: 'camera' },
+            { id: '3:2', label: 'Classic 35mm', w: 3, h: 2, category: 'Photography', icon: 'camera' },
+            { id: '1.85:1', label: 'US Cinema', w: 1.85, h: 1, category: 'Cinema', icon: 'video' },
+            { id: '2.39:1', label: 'Anamorphic', w: 2.39, h: 1, category: 'Cinema', icon: 'video' },
+        ];
+
+        const COLORS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
+
+        let state = {
+            activeRatios: [{ ...POPULAR_RATIOS[3], color: COLORS[0] }],
+            viewMode: 'canvas',
+            scale: 0.85,
+            isDrawMode: false,
+            isSnapping: true,
+            uploadedImage: null,
+            uploadData: null,
+            isDrawing: false,
+            drawStart: { x: 0, y: 0 }
+        };
+
+        function gcd(a, b) {
+            a = Math.round(Math.abs(a));
+            b = Math.round(Math.abs(b));
+            return b === 0 ? a : gcd(b, a % b);
+        }
+
+        function getSimplified(w, h) {
+            const common = gcd(w, h);
+            return `${Math.round(w)/common}:${Math.round(h)/common}`;
+        }
+
+        function findClosest(targetRatio) {
+            let closest = POPULAR_RATIOS[0];
+            let minDiff = Math.abs((closest.w / closest.h) - targetRatio);
+            POPULAR_RATIOS.forEach(r => {
+                const diff = Math.abs((r.w / r.h) - targetRatio);
+                if (diff < minDiff) { minDiff = diff; closest = r; }
+            });
+            return closest;
+        }
+
+        function setViewMode(mode) {
+            state.viewMode = mode;
+            const viz = document.getElementById('visualizer-container');
+            const browser = document.getElementById('browser-container');
+            const btnC = document.getElementById('btn-canvas');
+            const btnW = document.getElementById('btn-web');
+
+            if (mode === 'web') {
+                browser.classList.remove('hidden');
+                setTimeout(() => browser.classList.remove('opacity-0'), 10);
+                viz.classList.remove('bg-zinc-950', 'canvas-bg');
+                viz.classList.add('bg-zinc-200');
+                btnW.className = "px-4 py-1.5 rounded-full text-xs font-medium bg-zinc-100 text-zinc-900 shadow-sm";
+                btnC.className = "px-4 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-zinc-200";
+            } else {
+                browser.classList.add('opacity-0');
+                setTimeout(() => browser.classList.add('hidden'), 500);
+                viz.classList.add('bg-zinc-950', 'canvas-bg');
+                viz.classList.remove('bg-zinc-200');
+                btnC.className = "px-4 py-1.5 rounded-full text-xs font-medium bg-zinc-100 text-zinc-900 shadow-sm";
+                btnW.className = "px-4 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-zinc-200";
+            }
+            render();
+        }
+
+        function toggleDrawMode() {
+            state.isDrawMode = !state.isDrawMode;
+            const btn = document.getElementById('draw-mode-btn');
+            const snapBtn = document.getElementById('snap-toggle-btn');
+            const guide = document.getElementById('draw-guide');
+            const surface = document.getElementById('drawing-surface');
+
+            if (state.isDrawMode) {
+                btn.className = "flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition-all bg-blue-600 text-white shadow-lg";
+                snapBtn.classList.remove('hidden');
+                guide.style.display = 'block';
+                surface.classList.add('cursor-crosshair');
+            } else {
+                btn.className = "flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition-all text-zinc-400 hover:text-zinc-200";
+                snapBtn.classList.add('hidden');
+                guide.style.display = 'none';
+                surface.classList.remove('cursor-crosshair');
+            }
+        }
+
+        function toggleSnapping() {
+            state.isSnapping = !state.isSnapping;
+            const btn = document.getElementById('snap-toggle-btn');
+            btn.className = state.isSnapping ? "p-1.5 rounded-full mx-1 text-blue-400 bg-blue-400/10" : "p-1.5 rounded-full mx-1 text-zinc-500 hover:text-zinc-300";
+        }
+
+        function updateScale(val) {
+            state.scale = parseFloat(val);
+            document.getElementById('ratio-layers-wrapper').style.transform = `scale(${state.scale})`;
+            document.getElementById('browser-container').children[0].style.transform = `scale(${state.scale * 0.7})`;
+        }
+
+        function toggleStandard(id) {
+            const index = state.activeRatios.findIndex(r => r.id === id);
+            if (index > -1) {
+                if (state.activeRatios.length > 1) state.activeRatios.splice(index, 1);
+            } else {
+                const template = POPULAR_RATIOS.find(r => r.id === id);
+                state.activeRatios.push({ ...template, color: COLORS[state.activeRatios.length % COLORS.length] });
+            }
+            render();
+        }
+
+        function removeLayer(id) {
+            if (state.activeRatios.length > 1) {
+                state.activeRatios = state.activeRatios.filter(r => (r.uid || r.id) !== id);
+                render();
+            }
+        }
+
+        function addCustomFromInput() {
+            const w = document.getElementById('custom-w').value;
+            const h = document.getElementById('custom-h').value;
+            if (w && h) {
+                addCustom(w, h);
+                document.getElementById('custom-w').value = '';
+                document.getElementById('custom-h').value = '';
+            }
+        }
+
+        function addCustom(w, h, label = null) {
+            const simple = getSimplified(w, h);
+            state.activeRatios.push({
+                id: `custom-${Date.now()}`,
+                uid: `custom-${Date.now()}`,
+                label: label || `Custom ${simple}`,
+                w: parseFloat(w),
+                h: parseFloat(h),
+                category: 'Custom',
+                isCustom: true,
+                color: COLORS[state.activeRatios.length % COLORS.length]
+            });
+            render();
+        }
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    const w = img.naturalWidth;
+                    const h = img.naturalHeight;
+                    const closest = findClosest(w / h);
+                    state.uploadData = { exact: (w / h).toFixed(3), dim: `${w}×${h}`, simple: getSimplified(w, h), closest: closest };
+                    state.uploadedImage = event.target.result;
+                    const uploadLayer = {
+                        id: `upload-${Date.now()}`,
+                        uid: `upload-${Date.now()}`,
+                        label: file.name.substring(0, 10) + '...',
+                        w: w, h: h,
+                        exactRatio: (w / h).toFixed(2),
+                        isUpload: true,
+                        color: '#ffffff'
+                    };
+                    state.activeRatios = [uploadLayer];
+                    render();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function render() {
+            const standardsList = document.getElementById('standards-list');
+            const activeList = document.getElementById('active-layers-list');
+            const layersWrapper = document.getElementById('ratio-layers-wrapper');
+            const webTarget = document.getElementById('web-ratio-target');
+            const uploadInfo = document.getElementById('upload-info');
+
+            // Standards Sidebar
+            standardsList.innerHTML = POPULAR_RATIOS.map(ratio => {
+                const isActive = state.activeRatios.some(r => r.id === ratio.id);
+                return `
+                    <button onclick="toggleStandard('${ratio.id}')" class="flex items-center justify-between p-3 rounded-xl border transition-all ${isActive ? 'border-blue-500 bg-blue-500/10 text-blue-400' : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/30'}">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-lg ${isActive ? 'bg-blue-500 text-white' : 'bg-zinc-800 text-zinc-400'}">
+                                <i data-lucide="${ratio.icon}" class="w-4 h-4"></i>
+                            </div>
+                            <div class="text-left">
+                                <div class="text-sm font-medium">${ratio.label}</div>
+                                <div class="text-[10px] opacity-60 uppercase">${ratio.id}</div>
+                            </div>
+                        </div>
+                        ${isActive ? '<i data-lucide="check-circle-2" class="w-4 h-4"></i>' : ''}
+                    </button>
+                `;
+            }).join('');
+
+            // Active Bubble
+            activeList.innerHTML = state.activeRatios.map(r => `
+                <button onclick="removeLayer('${r.uid || r.id}')" class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 border border-zinc-700 flex items-center gap-1 hover:border-red-500/50 transition-colors">
+                    <span class="w-1.5 h-1.5 rounded-full" style="background-color: ${r.color}"></span>
+                    ${r.label.length > 14 ? r.id.split('-')[0] : r.label}
+                </button>
+            `).join('');
+
+            // Upload Stats
+            if (state.uploadData) {
+                uploadInfo.innerHTML = `
+                    <div class="p-4 bg-zinc-900 rounded-xl border border-zinc-800 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="text-[10px] font-bold text-blue-400 uppercase">Exact Ratio</div>
+                                <div class="text-xl font-mono font-bold mt-1">${state.uploadData.exact}:1</div>
+                                <div class="text-[10px] text-zinc-500 mt-1">${state.uploadData.dim}</div>
+                            </div>
+                            <button onclick="state.uploadData=null; state.uploadedImage=null; render()" class="p-2 text-zinc-500 hover:text-red-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </div>
+                        <div class="pt-3 border-t border-zinc-800/50">
+                            <div class="text-[10px] font-bold text-emerald-400 uppercase">Closest Standard</div>
+                            <div class="mt-2 text-xs font-bold text-zinc-200">${state.uploadData.closest.label}</div>
+                        </div>
+                    </div>
+                `;
+            } else { uploadInfo.innerHTML = ''; }
+
+            // Canvas Drawing
+            const targetContainer = state.viewMode === 'web' ? webTarget : layersWrapper;
+            const MAX_W = state.viewMode === 'web' ? 936 : 800;
+            const MAX_H = state.viewMode === 'web' ? 450 : 800;
+
+            targetContainer.innerHTML = state.activeRatios.map((ratio, i) => {
+                const ratioValue = ratio.w / ratio.h;
+                let w, h;
+                if (MAX_W / ratioValue <= MAX_H) {
+                    w = MAX_W;
+                    h = MAX_W / ratioValue;
+                } else {
+                    h = MAX_H;
+                    w = MAX_H * ratioValue;
+                }
+
+                return `
+                    <div class="ratio-layer border-2 rounded-sm shadow-2xl" 
+                         style="width: ${w}px; height: ${h}px; border-color: ${ratio.color}; background-color: ${ratio.isUpload ? 'transparent' : ratio.color + '08'}; z-index: ${100 - i}">
+                        
+                        <div class="absolute -top-6 left-0 px-2 py-0.5 rounded text-[9px] font-bold text-white whitespace-nowrap z-[110] shadow-xl" style="background-color: ${ratio.color}">
+                            ${ratio.label} ${ratio.isUpload ? '(' + ratio.exactRatio + ':1)' : ''}
+                        </div>
+
+                        ${state.viewMode === 'web' ? `
+                            <div class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-30">
+                                <span class="bg-white px-1 py-0.5 rounded border text-[8px] font-bold" style="color: ${ratio.color}">
+                                    W: ${((w/MAX_W)*100).toFixed(0)}% H: ${((h/MAX_H)*100).toFixed(0)}%
+                                </span>
+                            </div>
+                        ` : ''}
+
+                        <div class="w-full h-full overflow-hidden flex items-center justify-center">
+                            ${ratio.isUpload && state.uploadedImage ? 
+                                `<img src="${state.uploadedImage}" class="w-full h-full object-cover">` : 
+                                (state.viewMode === 'web' ? `<i data-lucide="image" class="w-6 h-6 opacity-5 text-zinc-900"></i>` : '')
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        const surface = document.getElementById('drawing-surface');
+        const ghost = document.getElementById('draw-rect');
+        const label = document.getElementById('draw-label');
+
+        surface.addEventListener('mousedown', (e) => {
+            if (!state.isDrawMode) return;
+            const rect = surface.getBoundingClientRect();
+            state.isDrawing = true;
+            state.drawStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            ghost.classList.remove('hidden');
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!state.isDrawing) return;
+            const rect = surface.getBoundingClientRect();
+            const curX = e.clientX - rect.left;
+            const curY = e.clientY - rect.top;
+
+            let w = curX - state.drawStart.x;
+            let h = curY - state.drawStart.y;
+
+            const activeSnapping = e.shiftKey ? !state.isSnapping : state.isSnapping;
+            let ratioLabel = getSimplified(w, h);
+            let snapped = false;
+
+            if (activeSnapping && Math.abs(w) > 20 && Math.abs(h) > 20) {
+                const curRatio = Math.abs(w / h);
+                const closest = findClosest(curRatio);
+                if (Math.abs((closest.w / closest.h) - curRatio) < 0.15) {
+                    const target = closest.w / closest.h;
+                    if (Math.abs(w) > Math.abs(h)) h = (Math.abs(w) / target) * (h < 0 ? -1 : 1);
+                    else w = (Math.abs(h) * target) * (w < 0 ? -1 : 1);
+                    ratioLabel = closest.id;
+                    snapped = true;
+                }
+            }
+
+            ghost.style.left = (w < 0 ? state.drawStart.x + w : state.drawStart.x) + 'px';
+            ghost.style.top = (h < 0 ? state.drawStart.y + h : state.drawStart.y) + 'px';
+            ghost.style.width = Math.abs(w) + 'px';
+            ghost.style.height = Math.abs(h) + 'px';
+            ghost.style.borderColor = snapped ? '#10b981' : '#3b82f6';
+            ghost.style.backgroundColor = snapped ? '#10b98115' : '#3b82f615';
+
+            label.innerHTML = `<i data-lucide="${snapped ? 'magnet' : 'maximize'}" class="w-3 h-3"></i> ${Math.abs(w).toFixed(0)}×${Math.abs(h).toFixed(0)} (${ratioLabel})`;
+            lucide.createIcons();
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (!state.isDrawing) return;
+            state.isDrawing = false;
+            const w = parseFloat(ghost.style.width);
+            const h = parseFloat(ghost.style.height);
+            if (w > 10 && h > 10) {
+                const labelText = label.innerText.split('(')[1].replace(')', '');
+                addCustom(w, h, labelText.includes(':') ? `Drawn ${labelText}` : `Snapped ${labelText}`);
+                toggleDrawMode();
+            }
+            ghost.classList.add('hidden');
+        });
+
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.isDrawMode) toggleDrawMode(); });
+
+        lucide.createIcons();
+        render();
+
+    </script>
+</body>
+</html>
